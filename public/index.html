@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#09090b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Medley Assist">
+  <title>Medley Assist - Reconhecimento de Cifras ao Vivo</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            stage: {
+              dark: '#09090b',
+              card: '#121216',
+              border: '#27272a'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    @keyframes pulse-slow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.8; transform: scale(1.02); }
+    }
+    .pulse-animation {
+      animation: pulse-slow 2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-emerald-500 selection:text-black">
+
+  <!-- Header -->
+  <header class="w-full flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur sticky top-0 z-30">
+    <div class="flex items-center space-x-2">
+      <div id="header-mic-dot" class="w-3 h-3 rounded-full bg-zinc-600"></div>
+      <h1 class="text-xl font-black tracking-wider text-zinc-100 uppercase">
+        MEDLEY<span class="text-emerald-400">ASSIST</span>
+      </h1>
+    </div>
+
+    <div class="flex items-center space-x-3">
+      <div id="wakelock-badge" class="hidden flex items-center space-x-1 px-2 py-0.5 rounded bg-zinc-800/80 text-amber-300 text-xs font-mono">
+        <span>☀️ TELA ON</span>
+      </div>
+      <div id="mic-status-pill" class="flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-400 border border-zinc-800">
+        <span id="mic-status-text">MIC DESLIGADO</span>
+      </div>
+      <button onclick="toggleSettingsModal()" class="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-800 transition-colors">
+        ⚙️
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Toast -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-40 max-w-sm w-[90%] hidden">
+    <div class="bg-emerald-900 border border-emerald-500 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center justify-between text-sm">
+      <span id="toast-message" class="font-semibold"></span>
+      <a id="toast-link" href="#" target="_blank" rel="noopener noreferrer" class="ml-2 underline text-amber-300 font-bold hidden">Abrir</a>
+    </div>
+  </div>
+
+  <!-- Stage Dashboard -->
+  <main class="flex-1 w-full max-w-2xl mx-auto px-4 py-4 flex flex-col items-center justify-center space-y-4">
+    
+    <!-- Status Badge -->
+    <div class="w-full flex flex-col items-center justify-center my-2">
+      <div class="text-xs uppercase tracking-widest text-zinc-400 mb-1 font-semibold">STATUS:</div>
+      <div id="status-badge" class="flex items-center space-x-2 px-5 py-2 rounded-full border text-base sm:text-lg font-bold tracking-wider uppercase bg-zinc-900 text-zinc-400 border-zinc-800 transition-all duration-300">
+        <span id="status-dot" class="inline-flex rounded-full h-3 w-3 bg-zinc-600"></span>
+        <span id="status-text">PRONTO PARA INICIAR</span>
+      </div>
+      <span id="status-submessage" class="text-xs text-zinc-400 mt-1 font-mono tracking-tight text-center">
+        Clique em INICIAR para capturar áudio continuamente.
+      </span>
+    </div>
+
+    <!-- Main Song Card -->
+    <div class="w-full bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 sm:p-8 flex flex-col items-center text-center shadow-2xl relative overflow-hidden">
+      <div class="text-xs uppercase font-extrabold tracking-widest text-zinc-400 mb-2">
+        Música Atual:
+      </div>
+
+      <div id="confirmed-song-container" class="w-full flex flex-col items-center hidden">
+        <h2 id="song-title" class="text-3xl sm:text-5xl font-black tracking-tight text-white uppercase leading-tight my-1 break-words max-w-full">
+          --
+        </h2>
+        <p id="song-artist" class="text-lg sm:text-xl font-medium text-emerald-400/90 mb-4">
+          --
+        </p>
+
+        <div class="flex items-center space-x-3 mb-4">
+          <div class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-300 text-sm font-semibold">
+            <span>Confiança: <strong id="song-confidence" class="text-emerald-400 font-mono text-base">94%</strong></span>
+          </div>
+          <a id="cifraclub-link" href="#" target="_blank" rel="noopener noreferrer" class="flex items-center space-x-1 px-4 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-bold text-sm transition-all">
+            <span>Cifra Club ↗</span>
+          </a>
+        </div>
+      </div>
+
+      <div id="no-song-container" class="py-8 flex flex-col items-center text-zinc-400">
+        <div class="w-16 h-16 rounded-full bg-zinc-800/60 border border-zinc-700/50 flex items-center justify-center mb-3 text-2xl">
+          🎵
+        </div>
+        <p class="text-xl sm:text-2xl font-bold text-zinc-400">Nenhuma música confirmada</p>
+        <p class="text-sm text-zinc-400 mt-1 max-w-xs text-center">Cante trechos da música para o Medley Assist identificar automaticamente.</p>
+      </div>
+
+      <!-- Transcript area -->
+      <div class="w-full mt-4 pt-4 border-t border-zinc-800/80 flex flex-col items-center">
+        <span class="text-xs uppercase font-bold tracking-wider text-zinc-400 mb-1">
+          Última transcrição:
+        </span>
+        <div id="transcript-box" class="w-full max-w-md bg-zinc-950/70 border border-zinc-800 rounded-xl px-4 py-2 text-sm sm:text-base text-zinc-300 font-mono italic min-h-[42px] flex items-center justify-center text-center">
+          <span class="text-zinc-400 font-sans not-italic text-xs">Aguardando áudio...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- History -->
+    <div class="w-full bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center space-x-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+          <span>📜 Histórico do Medley</span>
+        </div>
+        <button onclick="clearHistory()" class="text-[10px] text-zinc-400 hover:text-zinc-300 underline">
+          Limpar
+        </button>
+      </div>
+      <div id="history-list" class="space-y-2">
+        <div class="text-center text-zinc-400 text-xs py-2">
+          Histórico vazio. Músicas identificadas aparecerão aqui.
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer Control Bar -->
+  <footer class="w-full border-t border-zinc-800/80 bg-zinc-950/95 backdrop-blur px-4 py-4 pb-6 sticky bottom-0 z-20">
+    <div class="max-w-md mx-auto flex flex-col items-center space-y-3">
+      <button id="main-action-btn" onclick="toggleRecognition()" class="w-full max-w-sm py-4 sm:py-5 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-zinc-950 font-black text-xl sm:text-2xl tracking-widest uppercase shadow-xl shadow-emerald-950/50 border border-emerald-300/40 flex items-center justify-center space-x-3 transition-all cursor-pointer">
+        <span id="main-btn-icon">▶</span>
+        <span id="main-btn-text">INICIAR</span>
+      </button>
+
+      <label class="flex items-center space-x-2 text-xs text-zinc-400 cursor-pointer select-none">
+        <input type="checkbox" id="auto-open-toggle" checked class="w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-emerald-500 cursor-pointer">
+        <span class="text-zinc-300 font-medium">Abrir Cifra Club automaticamente ao confirmar</span>
+      </label>
+    </div>
+  </footer>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm hidden">
+    <div class="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-950/60">
+        <div class="flex items-center space-x-2 text-zinc-100 font-bold text-lg">
+          <span>⚙️ Configurações</span>
+        </div>
+        <button onclick="toggleSettingsModal()" class="p-1 rounded-lg text-zinc-400 hover:text-zinc-100">✕</button>
+      </div>
+
+      <div class="p-6 space-y-6 overflow-y-auto">
+        <div>
+          <label class="block text-sm font-bold uppercase tracking-wider text-zinc-300 mb-2">Sensibilidade</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="setSensitivity('low')" id="sens-low" class="p-3 rounded-xl border text-left bg-zinc-950 border-zinc-800 text-zinc-400">
+              <div class="text-sm font-bold">Baixa</div>
+              <div class="text-[10px] text-zinc-400">4 conf. / 80%</div>
+            </button>
+            <button onclick="setSensitivity('medium')" id="sens-medium" class="p-3 rounded-xl border text-left bg-emerald-950/60 border-emerald-500 text-emerald-300 font-bold">
+              <div class="text-sm font-bold">Média</div>
+              <div class="text-[10px] text-zinc-400">3 conf. / 70% (Padrão)</div>
+            </button>
+            <button onclick="setSensitivity('high')" id="sens-high" class="p-3 rounded-xl border text-left bg-zinc-950 border-zinc-800 text-zinc-400">
+              <div class="text-sm font-bold">Alta</div>
+              <div class="text-[10px] text-zinc-400">2 conf. / 60%</div>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-bold uppercase tracking-wider text-zinc-300 mb-2">Motor de Áudio / STT</label>
+          <div class="space-y-2">
+            <button onclick="setSttProvider('webspeech')" id="stt-webspeech" class="w-full p-3 rounded-xl border text-left bg-emerald-950/60 border-emerald-500 text-emerald-300">
+              <div class="text-sm font-bold">Web Speech API (Nativo do Navegador)</div>
+              <div class="text-xs text-zinc-400">Recomendado para Chrome/Android. Processamento contínuo local.</div>
+            </button>
+            <button onclick="setSttProvider('google-cloud')" id="stt-google" class="w-full p-3 rounded-xl border text-left bg-zinc-950 border-zinc-800 text-zinc-400">
+              <div class="text-sm font-bold">Google Cloud Speech-to-Text (Serverless)</div>
+              <div class="text-xs text-zinc-400">Streaming de áudio via API serverless Next.js.</div>
+            </button>
+            <button onclick="setSttProvider('mock')" id="stt-mock" class="w-full p-3 rounded-xl border text-left bg-zinc-950 border-zinc-800 text-zinc-400">
+              <div class="text-sm font-bold">Modo Demonstração / Simulador de Medley</div>
+              <div class="text-xs text-zinc-400">Simula o medley "Me Ama" ➔ "Tu És" ➔ "A Casa é Sua" sem cantar.</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-zinc-800">
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">Testes Rápidos de Frase</label>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="simulateTranscript('ele me ama ele me ama')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">"Ele me ama..."</button>
+            <button onclick="simulateTranscript('tu és mais tu és mais águas purificadoras')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">"Tu és mais..."</button>
+            <button onclick="simulateTranscript('esta casa é sua casa nós deixamos ela pra você')" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">"A casa é sua..."</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3 border-t border-zinc-800 bg-zinc-950/80 flex justify-end">
+        <button onclick="toggleSettingsModal()" class="px-5 py-2 rounded-xl bg-emerald-600 text-zinc-950 font-bold text-sm uppercase">Concluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Script -->
+  <script>
+    // Song Database
+    const SONGS = [
+      {
+        id: 'me-ama',
+        title: 'Me Ama',
+        artist: 'André Valadão',
+        keyPhrases: ['ele me ama', 'ele me ama ele me ama', 'como ele nos ama', 'somos a sua heranca', 'o seu amor e tao grande']
+      },
+      {
+        id: 'tu-es-aguas',
+        title: 'Tu És / Águas Purificadoras',
+        artist: 'Diante do Trono',
+        keyPhrases: ['tu es mais', 'tu es mais do que tudo', 'aguas purificadoras', 'fonte de agua viva', 'limpa meu coracao', 'cura minhas feridas']
+      },
+      {
+        id: 'a-casa-e-sua',
+        title: 'A Casa É Sua',
+        artist: 'Casa Worship',
+        keyPhrases: ['a casa e sua', 'esta casa e sua casa', 'entra na minha casa', 'deixa a sua gloria entrar', 'nos te damos lugar']
+      },
+      {
+        id: 'lugar-secreto',
+        title: 'Lugar Secreto',
+        artist: 'Gabriela Rocha',
+        keyPhrases: ['tu es tudo o que eu mais quero', 'lugar secreto', 'me leva pra sala do trono', 'mostra a tua gloria']
+      },
+      {
+        id: 'ousado-amor',
+        title: 'Ousado Amor',
+        artist: 'Isaías Saad',
+        keyPhrases: ['ousado amor de deus', 'deixa as noventa e nove', 'nao ha sombra que nao possa iluminar']
+      },
+      {
+        id: 'bondade-de-deus',
+        title: 'Bondade de Deus',
+        artist: 'Isaías Saad',
+        keyPhrases: ['tua bondade me seguira', 'eu te amo deus', 'tua graca nunca falha', 'em tuas maos']
+      }
+    ];
+
+    // State
+    let isListening = false;
+    let currentSong = null;
+    let candidateSong = null;
+    let consecutiveMatches = 0;
+    let accumulatedConfidence = 0;
+    let requiredMatches = 3;
+    let minConfidenceThreshold = 70;
+    let cooldownUntil = 0;
+    let cooldownTimer = null;
+    let sensitivity = 'medium';
+    let sttProvider = 'webspeech';
+    let recognitionInstance = null;
+    let wakeLockSentinel = null;
+    let mockInterval = null;
+    let history = [];
+
+    // Normalization helper
+    function normalize(text) {
+      if (!text) return '';
+      return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    // Cifra Club Resolver
+    function findCifraClubUrl(title, artist) {
+      const query = artist ? `${title} ${artist}`.trim() : title;
+      return `https://www.cifraclub.com.br/?q=${encodeURIComponent(query)}`;
+    }
+
+    // Music Identification
+    function identifySong(transcript) {
+      const norm = normalize(transcript);
+      if (!norm || norm.length < 3) return null;
+
+      let bestSong = null;
+      let maxConfidence = 0;
+      let highestScore = 0;
+
+      for (const song of SONGS) {
+        let score = 0;
+        let conf = 0;
+
+        for (const phrase of song.keyPhrases) {
+          const normPhrase = normalize(phrase);
+          if (norm.includes(normPhrase)) {
+            conf = 94;
+            score += 120;
+          } else {
+            const words = normPhrase.split(' ');
+            const matched = words.filter(w => norm.includes(w));
+            if (matched.length >= 2 && matched.length / words.length >= 0.7) {
+              const c = Math.round((matched.length / words.length) * 85);
+              if (c > conf) conf = c;
+              score += 70;
+            }
+          }
+        }
+
+        if (score > highestScore && conf >= 50) {
+          highestScore = score;
+          maxConfidence = conf;
+          bestSong = song;
+        }
+      }
+
+      if (bestSong) {
+        return { song: bestSong, confidence: maxConfidence };
+      }
+      return null;
+    }
+
+    // Process Transcript through Debounce & Confirmation
+    function processTranscript(text) {
+      document.getElementById('transcript-box').innerHTML = `"${text}"`;
+
+      if (!isListening) return;
+
+      const match = identifySong(text);
+      const now = Date.now();
+      const isInCooldown = now < cooldownUntil;
+
+      if (!match || match.confidence < minConfidenceThreshold) {
+        return;
+      }
+
+      const matchedSong = match.song;
+
+      // Duplicate prevention
+      if (currentSong && currentSong.id === matchedSong.id) {
+        candidateSong = null;
+        consecutiveMatches = 0;
+        return;
+      }
+
+      // Blocked by cooldown
+      if (isInCooldown) {
+        return;
+      }
+
+      // Accumulation
+      if (candidateSong && candidateSong.id === matchedSong.id) {
+        consecutiveMatches++;
+        accumulatedConfidence += match.confidence;
+      } else {
+        candidateSong = matchedSong;
+        consecutiveMatches = 1;
+        accumulatedConfidence = match.confidence;
+      }
+
+      const avgConf = Math.round(accumulatedConfidence / consecutiveMatches);
+
+      if (consecutiveMatches < requiredMatches) {
+        updateStatus('CONFIRMING', `Detectando: "${candidateSong.title}" (${consecutiveMatches}/${requiredMatches})`);
+      } else {
+        // Confirmed!
+        confirmSong(matchedSong, avgConf);
+      }
+    }
+
+    function confirmSong(song, confidence) {
+      currentSong = song;
+      candidateSong = null;
+      consecutiveMatches = 0;
+      accumulatedConfidence = 0;
+
+      const url = findCifraClubUrl(song.title, song.artist);
+
+      // Update UI Card
+      document.getElementById('no-song-container').classList.add('hidden');
+      document.getElementById('confirmed-song-container').classList.remove('hidden');
+      document.getElementById('song-title').innerText = song.title;
+      document.getElementById('song-artist').innerText = song.artist;
+      document.getElementById('song-confidence').innerText = `${confidence}%`;
+      document.getElementById('cifraclub-link').href = url;
+
+      // Update History
+      history.unshift({ song, confidence, url, time: Date.now() });
+      renderHistory();
+
+      // Show Toast
+      showToast(`Música confirmada: ${song.title}`, url);
+
+      // Auto-Open Cifra Club
+      if (document.getElementById('auto-open-toggle').checked) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+
+      // Start 10s cooldown
+      startCooldown();
+    }
+
+    function startCooldown() {
+      cooldownUntil = Date.now() + 10000;
+      updateStatus('COOLDOWN', 'Cooldown 10s ativo. Ouvindo continuamente.');
+
+      if (cooldownTimer) clearInterval(cooldownTimer);
+      cooldownTimer = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+        if (remaining <= 0) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+          if (isListening) {
+            updateStatus('LISTENING', 'Ouvindo apresentação ao vivo...');
+          }
+        } else {
+          updateStatus('COOLDOWN', `Cooldown: ${remaining}s restantes`);
+        }
+      }, 1000);
+    }
+
+    function updateStatus(status, message) {
+      const badge = document.getElementById('status-badge');
+      const dot = document.getElementById('status-dot');
+      const text = document.getElementById('status-text');
+      const sub = document.getElementById('status-submessage');
+
+      sub.innerText = message || '';
+
+      if (status === 'LISTENING') {
+        badge.className = 'flex items-center space-x-2 px-5 py-2 rounded-full border text-base sm:text-lg font-bold tracking-wider uppercase bg-emerald-950/80 text-emerald-300 border-emerald-600 shadow-lg shadow-emerald-950/50';
+        dot.className = 'inline-flex rounded-full h-3 w-3 bg-emerald-400 animate-ping';
+        text.innerText = 'OUVINDO';
+      } else if (status === 'CONFIRMING') {
+        badge.className = 'flex items-center space-x-2 px-5 py-2 rounded-full border text-base sm:text-lg font-bold tracking-wider uppercase bg-amber-950/80 text-amber-300 border-amber-600 shadow-lg shadow-amber-950/50';
+        dot.className = 'inline-flex rounded-full h-3 w-3 bg-amber-400 animate-pulse';
+        text.innerText = `CONFIRMANDO (${consecutiveMatches}/${requiredMatches})`;
+      } else if (status === 'COOLDOWN') {
+        badge.className = 'flex items-center space-x-2 px-5 py-2 rounded-full border text-base sm:text-lg font-bold tracking-wider uppercase bg-cyan-950/80 text-cyan-300 border-cyan-700';
+        dot.className = 'inline-flex rounded-full h-3 w-3 bg-cyan-400 animate-pulse';
+        text.innerText = 'OUVINDO';
+      } else {
+        badge.className = 'flex items-center space-x-2 px-5 py-2 rounded-full border text-base sm:text-lg font-bold tracking-wider uppercase bg-zinc-900 text-zinc-400 border-zinc-800';
+        dot.className = 'inline-flex rounded-full h-3 w-3 bg-zinc-600';
+        text.innerText = 'PRONTO PARA INICIAR';
+      }
+    }
+
+    function renderHistory() {
+      const container = document.getElementById('history-list');
+      if (history.length === 0) {
+        container.innerHTML = '<div class="text-center text-zinc-400 text-xs py-2">Histórico vazio.</div>';
+        return;
+      }
+
+      container.innerHTML = history.map((item, idx) => {
+        const isCurrent = idx === 0;
+        return `
+          <div class="flex items-center justify-between px-3 py-2 rounded-lg border text-sm ${isCurrent ? 'bg-emerald-950/40 border-emerald-800 text-emerald-200 font-semibold' : 'bg-zinc-950/60 border-zinc-800 text-zinc-400'}">
+            <div class="flex items-center space-x-2 truncate">
+              <span>${isCurrent ? '➔' : '✓'}</span>
+              <span class="text-zinc-100 font-medium">${item.song.title}</span>
+              <span class="text-xs text-zinc-400">(${item.song.artist})</span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="text-[10px] font-mono text-zinc-400">${item.confidence}%</span>
+              <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="p-1 text-amber-400 hover:underline text-xs">Cifra ↗</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function clearHistory() {
+      history = [];
+      renderHistory();
+    }
+
+    function showToast(msg, url) {
+      const tContainer = document.getElementById('toast-container');
+      const tMsg = document.getElementById('toast-message');
+      const tLink = document.getElementById('toast-link');
+      tMsg.innerText = msg;
+      if (url) {
+        tLink.href = url;
+        tLink.classList.remove('hidden');
+      } else {
+        tLink.classList.add('hidden');
+      }
+      tContainer.classList.remove('hidden');
+      setTimeout(() => tContainer.classList.add('hidden'), 5000);
+    }
+
+    // Wake Lock
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          document.getElementById('wakelock-badge').classList.remove('hidden');
+        } catch(e) {}
+      }
+    }
+
+    function releaseWakeLock() {
+      if (wakeLockSentinel) {
+        wakeLockSentinel.release();
+        wakeLockSentinel = null;
+      }
+      document.getElementById('wakelock-badge').classList.add('hidden');
+    }
+
+    // Toggle Recognition
+    async function toggleRecognition() {
+      if (isListening) {
+        stopRecognition();
+      } else {
+        startRecognition();
+      }
+    }
+
+    async function startRecognition() {
+      isListening = true;
+      document.getElementById('main-btn-icon').innerText = '◼';
+      document.getElementById('main-btn-text').innerText = 'PARAR';
+      document.getElementById('main-action-btn').className = 'w-full max-w-sm py-4 sm:py-5 px-8 rounded-2xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 active:scale-95 text-white font-black text-xl sm:text-2xl tracking-widest uppercase shadow-xl shadow-red-950/50 border border-red-400/40 flex items-center justify-center space-x-3 transition-all cursor-pointer';
+      document.getElementById('header-mic-dot').className = 'w-3 h-3 rounded-full bg-emerald-500 animate-pulse';
+      document.getElementById('mic-status-pill').className = 'flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-800';
+      document.getElementById('mic-status-text').innerText = 'MIC ATIVO';
+
+      requestWakeLock();
+      updateStatus('LISTENING', 'Ouvindo continuamente...');
+
+      if (sttProvider === 'mock') {
+        startMockSimulation();
+      } else {
+        startWebSpeech();
+      }
+    }
+
+    function stopRecognition() {
+      isListening = false;
+      document.getElementById('main-btn-icon').innerText = '▶';
+      document.getElementById('main-btn-text').innerText = 'INICIAR';
+      document.getElementById('main-action-btn').className = 'w-full max-w-sm py-4 sm:py-5 px-8 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-95 text-zinc-950 font-black text-xl sm:text-2xl tracking-widest uppercase shadow-xl shadow-emerald-950/50 border border-emerald-300/40 flex items-center justify-center space-x-3 transition-all cursor-pointer';
+      document.getElementById('header-mic-dot').className = 'w-3 h-3 rounded-full bg-zinc-600';
+      document.getElementById('mic-status-pill').className = 'flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-400 border border-zinc-800';
+      document.getElementById('mic-status-text').innerText = 'MIC DESLIGADO';
+
+      if (recognitionInstance) {
+        recognitionInstance.stop();
+        recognitionInstance = null;
+      }
+      if (mockInterval) {
+        clearInterval(mockInterval);
+        mockInterval = null;
+      }
+      releaseWakeLock();
+      updateStatus('IDLE', 'Clique em INICIAR para capturar áudio continuamente.');
+    }
+
+    function startWebSpeech() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showToast('Web Speech API não suportada. Usando simulador.');
+        startMockSimulation();
+        return;
+      }
+
+      recognitionInstance = new SpeechRecognition();
+      recognitionInstance.continuous = true;
+      recognitionInstance.interimResults = true;
+      recognitionInstance.lang = 'pt-BR';
+
+      recognitionInstance.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; ++i) {
+          const transcript = e.results[i][0].transcript;
+          processTranscript(transcript);
+        }
+      };
+
+      recognitionInstance.onend = () => {
+        if (isListening) {
+          try { recognitionInstance.start(); } catch(e) {}
+        }
+      };
+
+      try {
+        recognitionInstance.start();
+      } catch(e) {
+        console.error(e);
+      }
+    }
+
+    function startMockSimulation() {
+      const simulation = [
+        'ele me ama',
+        'ele me ama ele me ama',
+        'o seu amor e tao grande',
+        'tu es mais',
+        'tu es mais do que tudo',
+        'aguas purificadoras que jorram do trono',
+        'esta casa e sua casa nos deixamos ela pra voce'
+      ];
+      let idx = 0;
+      mockInterval = setInterval(() => {
+        if (!isListening) return;
+        processTranscript(simulation[idx % simulation.length]);
+        idx++;
+      }, 3000);
+    }
+
+    function simulateTranscript(text) {
+      processTranscript(text);
+    }
+
+    function toggleSettingsModal() {
+      document.getElementById('settings-modal').classList.toggle('hidden');
+    }
+
+    function setSensitivity(val) {
+      sensitivity = val;
+      if (val === 'low') { requiredMatches = 4; minConfidenceThreshold = 80; }
+      else if (val === 'high') { requiredMatches = 2; minConfidenceThreshold = 60; }
+      else { requiredMatches = 3; minConfidenceThreshold = 70; }
+
+      ['low', 'medium', 'high'].forEach(s => {
+        const el = document.getElementById(`sens-${s}`);
+        if (s === val) el.className = 'p-3 rounded-xl border text-left bg-emerald-950/60 border-emerald-500 text-emerald-300 font-bold';
+        else el.className = 'p-3 rounded-xl border text-left bg-zinc-950 border-zinc-800 text-zinc-400';
+      });
+    }
+
+    function setSttProvider(val) {
+      sttProvider = val;
+      ['webspeech', 'google', 'mock'].forEach(p => {
+        const el = document.getElementById(`stt-${p}`);
+        if (p === val || (val === 'google-cloud' && p === 'google')) el.className = 'w-full p-3 rounded-xl border text-left bg-emerald-950/60 border-emerald-500 text-emerald-300 font-bold';
+        else el.className = 'w-full p-3 rounded-xl border text-left bg-zinc-950 border-zinc-800 text-zinc-400';
+      });
+    }
+  </script>
+</body>
+</html>
